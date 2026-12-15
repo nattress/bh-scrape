@@ -12,17 +12,30 @@ const config = JSON.parse(await readFile(new URL("./config.json", import.meta.ur
 const Children = config.children;
 const SaveFolder = config.saveFolder;
 
+async function listAllMessages(gmail, q)
+{
+  const messages = [];
+  let pageToken;
+  do {
+    const res = await gmail.users.messages.list({ userId: 'me', q, pageToken });
+    messages.push(...(res.data.messages || []));
+    pageToken = res.data.nextPageToken;
+  } while (pageToken);
+  return messages;
+}
+
 async function downloadImagesForChild(gmail, child, last72Hours)
 {
   logger.debug(`Downloading images for ${child}.`);
 
-  const res = await gmail.users.messages.list({
-    userId: 'me',
-    q: `Daily Report for ${child} after:${last72Hours.toLocaleDateString()}`
-  });
-
-  const messages = res.data.messages?.reverse() || [];
   var checkpointDate = await getCheckpoint(child);
+
+  // Search from the last checkpoint so missed runs are backfilled; fall back to 72 hours.
+  const searchFrom = checkpointDate ?? last72Hours;
+  const afterSeconds = Math.floor(searchFrom.getTime() / 1000);
+
+  const messages = (await listAllMessages(gmail, `Daily Report for ${child} after:${afterSeconds}`)).reverse();
+  logger.debug(`Found ${messages.length} daily reports for ${child} since ${searchFrom.toLocaleString()}.`);
 
   for (const message of messages) {
     const mail = await gmail.users.messages.get({
