@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import fs from "fs";
+import { createHash } from "crypto";
 import { readFile } from "fs/promises";
 import imageDownloader from "image-downloader";
 import { authorize } from "./authorization.js";
@@ -11,6 +12,15 @@ import { getImagesFromMail } from "./parser.js";
 const config = JSON.parse(await readFile(new URL("./config.json", import.meta.url)));
 const Children = config.children;
 const SaveFolder = config.saveFolder;
+
+// Bright Horizons serves this sun-logo image once a snapshot link expires (~3 days).
+const EXPIRED_PLACEHOLDER_MD5 = "41b85d6f0ac2724d61120c57779dc5ec";
+
+async function isExpiredPlaceholder(fileName)
+{
+  const bytes = await readFile(fileName);
+  return createHash("md5").update(bytes).digest("hex") === EXPIRED_PLACEHOLDER_MD5;
+}
 
 async function listAllMessages(gmail, q)
 {
@@ -70,6 +80,13 @@ async function downloadImagesForChild(gmail, child, last72Hours)
           url: img,
           dest: imageFileName
         });
+
+        if (await isExpiredPlaceholder(imageFileName)) {
+          logger.warn(`Image ${i} for ${fileDate} has expired (got placeholder); not saving it.`);
+          await fs.promises.unlink(imageFileName);
+          i++;
+          continue;
+        }
 
         var type = await fileTypeFromFile(imageFileName);
 
