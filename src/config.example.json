@@ -1,0 +1,4 @@
+{
+  "children": ["child1", "child2"],
+  "saveFolder": "C:\\path\\to\\save\\folder"
+}

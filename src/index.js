@@ -1,45 +1,20 @@
-import {google, Auth, Common} from "googleapis";
+import { google } from "googleapis";
 import fs from "fs";
+import { readFile } from "fs/promises";
 import imageDownloader from "image-downloader";
-import authorization from "./authorization.cjs";
-import checkpoint from "./checkpoint.cjs";
-import logging from "./logging.cjs";
-import {fileTypeFromFile} from 'file-type';
+import { authorize } from "./authorization.js";
+import { getCheckpoint, setCheckpoint } from "./checkpoint.js";
+import logger from "./logging.js";
+import { fileTypeFromFile } from "file-type";
+import { getImagesFromMail } from "./parser.js";
 
-//
-// Config
-//
-const Children = ["maira", "george"];
-
-const SaveFolder = "C:\\Users\\Simon\\Dropbox\\maira_in";
-//const SaveFolder = "C:\\temp";
-
-//
-// Search for things that look like image Urls in the mail body.
-//
-function getImagesFromMail(mailBody)
-{
-  const searchTerm = "https://mbdgw.brighthorizons.com/api/parent/medias/v1/media/m/snapshot"
-  var searchIndex = mailBody.indexOf(searchTerm);
-  logging.logger.debug(`Searching for images in mail body. ${mailBody.length} characters long, first index at ${searchIndex}`);
-  var images = [];
-  while (searchIndex != -1)
-  {
-    // Read the Url up to the closing quotation mark.
-    const endQuoteIndex = mailBody.indexOf("\"", searchIndex);
-    const imageUrl = mailBody.slice(searchIndex, endQuoteIndex);
-    logging.logger.debug(`Found image URL: ${imageUrl}`);
-    images.push(imageUrl);
-
-    searchIndex = mailBody.indexOf(searchTerm, searchIndex + 1);
-  }
-
-  return images;
-}
+const config = JSON.parse(await readFile(new URL("./config.json", import.meta.url)));
+const Children = config.children;
+const SaveFolder = config.saveFolder;
 
 async function downloadImagesForChild(gmail, child, last72Hours)
 {
-  logging.logger.debug(`Downloading images for ${child}.`);
+  logger.debug(`Downloading images for ${child}.`);
 
   const res = await gmail.users.messages.list({
     userId: 'me',
@@ -47,7 +22,7 @@ async function downloadImagesForChild(gmail, child, last72Hours)
   });
 
   const messages = res.data.messages?.reverse() || [];
-  var checkpointDate = await checkpoint.getCheckpoint(child);
+  var checkpointDate = await getCheckpoint(child);
 
   for (const message of messages) {
     const mail = await gmail.users.messages.get({
@@ -59,7 +34,7 @@ async function downloadImagesForChild(gmail, child, last72Hours)
     var fileDate = `${to_date.getFullYear()}-${("00" + (to_date.getMonth() + 1)).slice(-2)}-${("00" + to_date.getDate()).slice(-2)}`
 
     if (checkpointDate != null && to_date <= checkpointDate) {
-      logging.logger.debug(`Skipping previously downloaded photos for ${to_date.toLocaleDateString()}.`);
+      logger.debug(`Skipping previously downloaded photos for ${to_date.toLocaleDateString()}.`);
       continue;
     }
 
@@ -71,7 +46,7 @@ async function downloadImagesForChild(gmail, child, last72Hours)
 
     const images = getImagesFromMail(mailBody);
 
-    logging.logger.debug(`Saving ${images.length} photos for ${to_date.toLocaleDateString()}`)
+    logger.debug(`Saving ${images.length} photos for ${to_date.toLocaleDateString()}`)
     var i = 1;
     for (var img of images) {
       try {
@@ -94,14 +69,14 @@ async function downloadImagesForChild(gmail, child, last72Hours)
           });
         }
       } catch (error) {
-        logging.logger.error(`Failed to download/process image ${i} from ${img}:`, error.message);
+        logger.error(`Failed to download/process image ${i} from ${img}:`, error.message);
         // Continue with next image
       }
 
       i++;
     }
 
-    await checkpoint.setCheckpoint(child, mail.data.internalDate);
+    await setCheckpoint(child, mail.data.internalDate);
   };
 }
 
@@ -123,4 +98,4 @@ async function downloadImagesFromMail(auth) {
   }
 }
 
-authorization.authorize().then(downloadImagesFromMail).catch(logging.logger.error.bind(logging.logger));
+authorize().then(downloadImagesFromMail).catch(logger.error.bind(logger));

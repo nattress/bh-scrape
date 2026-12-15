@@ -1,6 +1,7 @@
 .bh_scrape_checkpoint_state
 credentials.json
 token.json
+config.json
 
 # Nodejs Well-known Ignore List
 # https://github.com/github/gitignore/blob/main/Node.gitignore
